@@ -508,6 +508,9 @@ const DEFAULTS = {
   sourceKey: 'khj327'
 };
 const sourceEndpoint = () => (CFG.sourceUrl || CFG.syncUrl);
+
+/* 신규 등록 즉시 알림용 웹앱 주소 (텔레그램 봇) */
+const NOTIFY_URL = 'https://script.google.com/macros/s/AKfycbwLqxaTL7Yx91T7gKRyFvvBb3gIJJpix-4vFdFHqLS_pZExg4EUMfhzRRbTJR04lojT/exec';
 const IS_READONLY = /(^|[?&])(view|readonly)=1/.test(location.search);
 let CFG = IS_READONLY ? Object.assign({}, DEFAULTS)
                       : Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('reuse_cfg') || '{}'));
@@ -745,6 +748,26 @@ async function pushToSheet() {
   } catch (e) {
     setSyncStatus('error', '저장 실패 (다시 시도하려면 클릭)');
   }
+}
+
+/* 신규 등록 건을 텔레그램으로 즉시 알립니다. 실패해도 저장에는 영향 없음. */
+function notifyNew(list) {
+  if (READONLY || !NOTIFY_URL || !list || !list.length) return;
+  try {
+    const items = list.map(r => {
+      const p = periodOf(r);
+      return {
+        name: r.name || '', brand: r.brand || '', product: r.product || '',
+        tag: [(r.channels || []).join('\u00b7'), (r.types || []).join('\u00b7')].filter(Boolean).join(' / '),
+        end: p ? (p.perm ? '' : fmtDate(p.end)) : ''
+      };
+    });
+    fetch(NOTIFY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ type: 'new', items: items })
+    }).catch(() => {});
+  } catch (e) { console.warn('알림 전송 실패', e); }
 }
 
 function queueSync() {
@@ -1201,13 +1224,16 @@ function saveForm() {
     updatedAt: Date.now()
   };
 
+  let created = null;
   if (editingId) {
     const i = records.findIndex(x => x.id === editingId);
     records[i] = Object.assign({}, records[i], data);
   } else {
-    records.unshift(Object.assign({ id: uid(), sourceId: null, createdAt: Date.now() }, data));
+    created = Object.assign({ id: uid(), sourceId: null, createdAt: Date.now() }, data);
+    records.unshift(created);
   }
   saveAll(); closeForm(); render();
+  if (created) notifyNew([created]);
   toast('저장했습니다.', 'ok');
 }
 
@@ -1402,9 +1428,10 @@ function toggleImp(id, on) { on ? impChecked.add(id) : impChecked.delete(id); }
 function doImport() {
   if (!impChecked.size) { toast('가져올 건을 선택해 주세요.', 'err'); return; }
   let n = 0;
+  const added = [];
   sourceList.forEach((p, i) => {
     if (!impChecked.has(String(i))) return;
-    records.unshift({
+    const rec = {
       id: uid(), sourceId: String(p.id != null ? p.id : 'idx' + i), createdAt: Date.now(), updatedAt: Date.now(),
       brand: p.brand || '온살',
       name: p.realName || p.influencer || '',
@@ -1415,12 +1442,15 @@ function doImport() {
       reuseStart: '', reuseMonths: (p.ambReuseOk && p.ambReuseMonths) ? (p.ambReuseMonths === 'perm' ? 'perm' : Number(p.ambReuseMonths)) : 6,
       scopeChannels: [], usageRights: [], editAllowed: '', editNote: '',
       clips: [], comment: '', filePath: p.guideUrl || '', channelUrl: firstUrl(p), uploadUrl: ''
-    });
+    };
+    records.unshift(rec);
+    added.push(rec);
     n++;
   });
   if (!n) { toast('가져오지 못했습니다. 목록 새로고침 후 다시 선택해 주세요.', 'err'); return; }
   impChecked = new Set();
   saveAll(); closeImportModal(); render();
+  notifyNew(added);
   toast(n + '건을 가져왔습니다. 2차 활용 조건을 채워 주세요.', 'ok');
 }
 
