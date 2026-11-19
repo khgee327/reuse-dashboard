@@ -348,6 +348,10 @@
             <label class="block text-[11px] font-semibold text-slate-600 mb-1">업로드 URL</label>
             <input type="text" id="fmUploadUrl" placeholder="https://www.youtube.com/watch?v=..." class="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl">
           </div>
+          <div class="md:col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">PA 코드 (파트너십 광고 코드)</label>
+            <input type="text" id="fmPaCode" placeholder="adcode-..." class="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl font-mono">
+          </div>
         </div>
       </div>
 
@@ -843,7 +847,7 @@ function filtered() {
     if (sc && !(r.scopeChannels || []).includes(sc)) return false;
     if (st && statusOf(r).state !== st) return false;
     if (q) {
-      const hay = [r.name, r.account, r.product, r.comment, r.filePath, r.uploadUrl, (r.usageRights || []).join(' ')].join(' ').toLowerCase();
+      const hay = [r.name, r.account, r.product, r.comment, r.filePath, r.paCode, r.editNote, r.uploadUrl, (r.usageRights || []).join(' ')].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -955,9 +959,9 @@ function linkBtn(url, icon, label) {
 }
 
 function copyText(txt) {
-  const done = () => toast('원본 파일 경로를 복사했습니다.', 'ok');
+  const done = () => toast('복사했습니다.', 'ok');
   if (navigator.clipboard && window.isSecureContext) {
-    navigator.clipboard.writeText(txt).then(done).catch(() => window.prompt('아래 경로를 복사하세요', txt));
+    navigator.clipboard.writeText(txt).then(done).catch(() => window.prompt('아래 내용을 복사하세요', txt));
   } else {
     window.prompt('아래 경로를 복사하세요', txt);
   }
@@ -972,6 +976,30 @@ function pathText(url) {
   return isUrl
     ? '<a href="' + esc(url) + '" target="_blank" rel="noopener" class="text-[11px] text-sky-700 underline break-all">' + esc(url) + '</a>'
     : '<span class="text-[11px] text-slate-700 break-all select-all">' + esc(url) + '</span>';
+}
+
+const AD_RE = /adcode-[A-Za-z0-9_\-]+/;
+function paCodeOf(r) {
+  if (r.paCode) return r.paCode;
+  const m = String(r.editNote || '').match(AD_RE) || String(r.filePath || '').match(AD_RE);
+  return m ? m[0] : '';
+}
+function noteText(r) { return String(r.editNote || '').replace(AD_RE, '').trim(); }
+function filePathOf(r) { return AD_RE.test(r.filePath || '') && !r.paCode ? '' : (r.filePath || ''); }
+
+function infoRow(icon, label, val, mono) {
+  return '<div class="flex items-start gap-2">' +
+    '<span class="text-[10px] font-bold text-slate-600 w-16 shrink-0 pt-0.5"><i class="fa-solid ' + icon + '"></i> ' + label + '</span>' +
+    (val
+      ? '<div class="flex-1 min-w-0' + (mono ? ' font-mono' : '') + '">' + pathText(val) + '</div>' + copyBtn(val)
+      : '<span class="text-[11px] text-slate-300">미입력</span>') +
+  '</div>';
+}
+function sourceBox(r) {
+  return '<div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 space-y-1.5">' +
+    infoRow('fa-folder-open', '원본 파일', filePathOf(r)) +
+    infoRow('fa-hashtag', 'PA 코드', paCodeOf(r), true) +
+  '</div>';
 }
 
 function filePathBox(url) {
@@ -1027,13 +1055,13 @@ function cardHtml(r) {
         '<div class="flex flex-wrap gap-1">' + ((r.usageRights || []).length ? (r.usageRights || []).map(c => tagPill(c, 'bg-sky-50 text-sky-700 border border-sky-100')).join('') : '<span class="text-[11px] text-slate-300">미지정</span>') + '</div></div>' +
       '<div class="flex items-start gap-2"><span class="text-[10px] font-bold text-slate-400 w-16 shrink-0 pt-0.5">2차 가공</span>' +
         '<div class="flex flex-wrap gap-1 items-center">' + (editPill(r.editAllowed) || '<span class="text-[11px] text-slate-300">미지정</span>') +
-        (r.editNote ? '<span class="text-[11px] text-slate-500">' + esc(r.editNote) + '</span>' : '') + '</div></div>' +
+        (noteText(r) ? '<span class="text-[11px] text-slate-500">' + esc(noteText(r)) + '</span>' : '') + '</div></div>' +
       (clipsTxt ? '<div class="flex items-start gap-2"><span class="text-[10px] font-bold text-slate-400 w-16 shrink-0 pt-0.5">소개 구간</span><span class="text-[11px] font-semibold text-slate-700">' + clipsTxt + '</span></div>' : '') +
     '</div>' +
 
     (r.comment ? '<div class="bg-yellow-50/60 border border-yellow-100 rounded-xl px-3 py-2"><p class="text-[10px] font-bold text-yellow-700 mb-0.5"><i class="fa-solid fa-lightbulb"></i> 활용 코멘트</p><p class="text-[11px] text-slate-700 whitespace-pre-wrap leading-relaxed">' + esc(r.comment) + '</p></div>' : '') +
 
-    filePathBox(r.filePath) +
+    sourceBox(r) +
 
     '<div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">' +
       linkBtn(r.uploadUrl, 'fa-link', '업로드 게시물') +
@@ -1064,8 +1092,9 @@ function rowHtml(r) {
     '<td class="px-3 py-2.5"><div class="flex flex-wrap gap-1 max-w-[200px] whitespace-normal">' + (r.usageRights || []).map(c => tagPill(c, 'bg-sky-50 text-sky-700')).join('') + '</div></td>' +
     '<td class="px-3 py-2.5 text-slate-600">' + (clipsTxt || '—') + (total ? '<br><b class="text-yellow-700">' + total + '초</b>' : '') + '</td>' +
     '<td class="px-3 py-2.5 whitespace-normal"><div class="flex flex-col gap-1 max-w-[240px]">' + (linkBtn(r.uploadUrl, 'fa-link', 'URL') ? '<div>' + linkBtn(r.uploadUrl, 'fa-link', 'URL') + '</div>' : '') +
-      (r.filePath ? '<div class="flex items-start gap-1"><i class="fa-solid fa-folder-open text-[10px] text-slate-400 pt-0.5"></i><div class="flex-1 min-w-0">' + pathText(r.filePath) + '</div>' + copyBtn(r.filePath) + '</div>' : '') +
-      (!r.uploadUrl && !r.filePath ? '<span class="text-slate-300">—</span>' : '') + '</div></td>' +
+      (filePathOf(r) ? '<div class="flex items-start gap-1"><i class="fa-solid fa-folder-open text-[10px] text-slate-400 pt-0.5"></i><div class="flex-1 min-w-0">' + pathText(filePathOf(r)) + '</div>' + copyBtn(filePathOf(r)) + '</div>' : '') +
+      (paCodeOf(r) ? '<div class="flex items-start gap-1"><i class="fa-solid fa-hashtag text-[10px] text-slate-400 pt-0.5"></i><div class="flex-1 min-w-0 font-mono">' + pathText(paCodeOf(r)) + '</div>' + copyBtn(paCodeOf(r)) + '</div>' : '') +
+      (!r.uploadUrl && !filePathOf(r) && !paCodeOf(r) ? '<span class="text-slate-300">—</span>' : '') + '</div></td>' +
     '<td class="px-3 py-2.5">' + (READONLY ? '<span class="text-slate-300">—</span>' : '<div class="flex gap-1">' +
       '<button onclick="openForm(\'' + r.id + '\')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg"><i class="fa-solid fa-pen"></i></button>' +
       '<button onclick="removeRecord(\'' + r.id + '\')" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg"><i class="fa-solid fa-trash"></i></button>' +
@@ -1217,7 +1246,8 @@ function openForm(id) {
   $('fmUpload').value     = (r && r.uploadDate) || '';
   $('fmStart').value      = (r && r.reuseStart) || '';
   $('fmMonths').value     = (r && r.reuseMonths != null) ? String(r.reuseMonths) : '6';
-  $('fmEditNote').value   = (r && r.editNote) || '';
+  $('fmEditNote').value   = r ? noteText(r) : '';
+  $('fmPaCode').value     = r ? paCodeOf(r) : '';
   $('fmComment').value    = (r && r.comment) || '';
   $('fmFilePath').value   = (r && r.filePath) || '';
   $('fmUploadUrl').value  = (r && r.uploadUrl) || '';
@@ -1252,7 +1282,7 @@ function saveForm() {
     scopeChannels: Array.from(sel.scope), usageRights: Array.from(sel.rights),
     editAllowed: sel.edit, editNote: $('fmEditNote').value.trim(),
     clips: readClips(), comment: $('fmComment').value.trim(),
-    filePath: $('fmFilePath').value.trim(), uploadUrl: $('fmUploadUrl').value.trim(),
+    filePath: $('fmFilePath').value.trim(), uploadUrl: $('fmUploadUrl').value.trim(), paCode: $('fmPaCode').value.trim(),
     updatedAt: Date.now()
   };
 
@@ -1502,11 +1532,11 @@ function exportToExcel() {
       '활용시작일': p ? fmtDate(p.start) : '', '활용종료일': p && p.end ? fmtDate(p.end) : (p && p.perm ? '제한없음' : ''),
       '상태': s.label,
       '활용가능채널': (r.scopeChannels || []).join(', '),
-      '2차가공': r.editAllowed || '', '가공메모': r.editNote || '',
+      '2차가공': r.editAllowed || '', '가공메모': noteText(r),
       '활용가능범위': (r.usageRights || []).join(', '),
       '제품소개구간': (r.clips || []).map(c => c.start + '~' + c.end).join(', '),
       '총노출초': clipTotal(r),
-      '활용코멘트': r.comment || '', '원본파일경로': r.filePath || '', '채널URL': r.channelUrl || '', '업로드URL': r.uploadUrl || ''
+      '활용코멘트': r.comment || '', '원본파일경로': filePathOf(r), 'PA코드': paCodeOf(r), '채널URL': r.channelUrl || '', '업로드URL': r.uploadUrl || ''
     };
   });
   const ws = XLSX.utils.json_to_sheet(rows);
