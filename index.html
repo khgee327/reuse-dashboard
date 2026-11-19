@@ -954,6 +954,33 @@ function linkBtn(url, icon, label) {
   return '<a href="' + esc(href) + '" target="_blank" rel="noopener" class="text-[10px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded-lg"><i class="fa-solid ' + icon + '"></i> ' + label + '</a>';
 }
 
+function copyText(txt) {
+  const done = () => toast('원본 파일 경로를 복사했습니다.', 'ok');
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(txt).then(done).catch(() => window.prompt('아래 경로를 복사하세요', txt));
+  } else {
+    window.prompt('아래 경로를 복사하세요', txt);
+  }
+}
+
+function copyBtn(txt) {
+  return '<button type="button" onclick="copyText(decodeURIComponent(\'' + encodeURIComponent(txt).replace(/'/g, '%27') + '\'))" class="shrink-0 text-[10px] font-bold text-slate-500 bg-white hover:bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-lg" title="경로 복사"><i class="fa-regular fa-copy"></i> 복사</button>';
+}
+
+function pathText(url) {
+  const isUrl = /^https?:\/\//i.test(url);
+  return isUrl
+    ? '<a href="' + esc(url) + '" target="_blank" rel="noopener" class="text-[11px] text-sky-700 underline break-all">' + esc(url) + '</a>'
+    : '<span class="text-[11px] text-slate-700 break-all select-all">' + esc(url) + '</span>';
+}
+
+function filePathBox(url) {
+  if (!url) return '';
+  return '<div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">' +
+    '<div class="flex items-center justify-between gap-2 mb-0.5"><p class="text-[10px] font-bold text-slate-600"><i class="fa-solid fa-folder-open"></i> 원본 파일</p>' + copyBtn(url) + '</div>' +
+    pathText(url) + '</div>';
+}
+
 function cardHtml(r) {
   const s = statusOf(r);
   const total = clipTotal(r);
@@ -1006,9 +1033,10 @@ function cardHtml(r) {
 
     (r.comment ? '<div class="bg-yellow-50/60 border border-yellow-100 rounded-xl px-3 py-2"><p class="text-[10px] font-bold text-yellow-700 mb-0.5"><i class="fa-solid fa-lightbulb"></i> 활용 코멘트</p><p class="text-[11px] text-slate-700 whitespace-pre-wrap leading-relaxed">' + esc(r.comment) + '</p></div>' : '') +
 
+    filePathBox(r.filePath) +
+
     '<div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">' +
       linkBtn(r.uploadUrl, 'fa-link', '업로드 게시물') +
-      linkBtn(r.filePath, 'fa-folder-open', '원본 파일') +
       (READONLY ? '' :
       '<div class="ml-auto flex gap-1.5">' +
         '<button onclick="openForm(\'' + r.id + '\')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold rounded-lg"><i class="fa-solid fa-pen"></i> 수정</button>' +
@@ -1035,7 +1063,9 @@ function rowHtml(r) {
     '<td class="px-3 py-2.5">' + (editPill(r.editAllowed) || '—') + '</td>' +
     '<td class="px-3 py-2.5"><div class="flex flex-wrap gap-1 max-w-[200px] whitespace-normal">' + (r.usageRights || []).map(c => tagPill(c, 'bg-sky-50 text-sky-700')).join('') + '</div></td>' +
     '<td class="px-3 py-2.5 text-slate-600">' + (clipsTxt || '—') + (total ? '<br><b class="text-yellow-700">' + total + '초</b>' : '') + '</td>' +
-    '<td class="px-3 py-2.5"><div class="flex gap-1">' + (linkBtn(r.uploadUrl, 'fa-link', 'URL') || '') + (linkBtn(r.filePath, 'fa-folder-open', '원본') || '') + '</div></td>' +
+    '<td class="px-3 py-2.5 whitespace-normal"><div class="flex flex-col gap-1 max-w-[240px]">' + (linkBtn(r.uploadUrl, 'fa-link', 'URL') ? '<div>' + linkBtn(r.uploadUrl, 'fa-link', 'URL') + '</div>' : '') +
+      (r.filePath ? '<div class="flex items-start gap-1"><i class="fa-solid fa-folder-open text-[10px] text-slate-400 pt-0.5"></i><div class="flex-1 min-w-0">' + pathText(r.filePath) + '</div>' + copyBtn(r.filePath) + '</div>' : '') +
+      (!r.uploadUrl && !r.filePath ? '<span class="text-slate-300">—</span>' : '') + '</div></td>' +
     '<td class="px-3 py-2.5">' + (READONLY ? '<span class="text-slate-300">—</span>' : '<div class="flex gap-1">' +
       '<button onclick="openForm(\'' + r.id + '\')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg"><i class="fa-solid fa-pen"></i></button>' +
       '<button onclick="removeRecord(\'' + r.id + '\')" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg"><i class="fa-solid fa-trash"></i></button>' +
