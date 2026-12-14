@@ -105,7 +105,7 @@
     <!-- ==================== 채널 탭 ==================== -->
     <section class="no-print">
       <div id="channelTabs" class="flex flex-wrap gap-2"></div>
-      <p class="text-[11px] text-slate-400 mt-2">유튜브 탭에는 <b>롱폼 · 숏폼</b>이, 인스타그램 탭에는 <b>피드 · 릴스</b>가 함께 표시됩니다. <b class="text-rose-500">앰버서더</b> 탭은 채널과 무관하게 <b>유형 = 앰버서더</b>인 건만 모아서 보여줍니다.</p>
+      <p class="text-[11px] text-slate-400 mt-2">유튜브 탭에는 <b>롱폼 · 숏폼</b>이, 인스타그램 탭에는 <b>피드 · 릴스</b>가 함께 표시됩니다. <b class="text-rose-500">앰버서더</b> 탭은 채널과 무관하게 <b>유형 = 앰버서더</b>인 건만 모아서 보여줍니다. 기간이 끝난 건은 다른 탭에서 빠지고 <b class="text-slate-600">만료</b> 탭에만 보입니다.</p>
     </section>
 
     <!-- ==================== 필터 바 ==================== -->
@@ -293,6 +293,14 @@
           </div>
         </div>
         <p class="text-[10px] text-yellow-600/80">* 기산일 당일을 포함해 계산합니다. (예: 3/1 업로드 + 6개월 → 3/1 ~ 8/31)</p>
+        <div class="border-t border-yellow-200 pt-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <p class="text-[11px] font-bold text-yellow-700 flex items-center gap-1.5"><i class="fa-solid fa-calendar-plus"></i> 연장 기간</p>
+            <button type="button" onclick="addExtRow()" class="text-[11px] font-bold text-yellow-700 bg-white border border-yellow-300 hover:bg-yellow-100 px-3 py-1 rounded-lg"><i class="fa-solid fa-plus"></i> 연장 추가</button>
+          </div>
+          <div id="fmExts" class="space-y-2"></div>
+          <p class="text-[10px] text-yellow-600/80">* 연장하면 종료일·상태(만료 여부)가 마지막 연장 종료일 기준으로 바뀝니다. 연장 시작일 기본값 = 직전 종료일 다음 날.</p>
+        </div>
       </div>
 
       <!-- 2차 활용 범위 -->
@@ -520,7 +528,9 @@ let CFG = IS_READONLY ? Object.assign({}, DEFAULTS)
                       : Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('reuse_cfg') || '{}'));
 
 const BASE_CHANNELS      = ['유튜브', '인스타그램'];
-const CHANNEL_TABS       = ['전체', '유튜브', '인스타그램', '앰버서더'];
+const CHANNEL_TABS       = ['전체', '유튜브', '인스타그램', '앰버서더', '만료'];
+const EXPIRED_TAB        = '만료';   // 기간 지난 건만 모아 보는 탭 (다른 탭에서는 빠짐)
+const isExpired = r => statusOf(r).state === 'expired';
 const TYPE_TABS          = ['앰버서더'];   // 채널이 아니라 '유형'으로 거르는 탭
 const BASE_TYPES         = ['PPL', '브랜디드', '마이크로 유튜브', '마이크로 릴스', '앰버서더'];
 const BASE_EDIT          = ['가공 가능', '가공 불가', '부분 가능(협의)'];
@@ -606,7 +616,22 @@ function normalizeChannels(list) {
   return changed;
 }
 
-function periodOf(r) { return calcPeriod(r.reuseStart || r.uploadDate, r.reuseMonths); }
+function basePeriodOf(r) { return calcPeriod(r.reuseStart || r.uploadDate, r.reuseMonths); }
+/* 연장 기간 목록: [{ start, end, months, note }] (기산일 순) */
+function extPeriods(r) {
+  return (r.extensions || []).map(x => {
+    const p = calcPeriod(x.start, x.months || 1);
+    return p ? { start: p.start, end: p.end, months: x.months || 1, note: x.note || '' } : null;
+  }).filter(Boolean).sort((a, b) => a.start - b.start);
+}
+function periodOf(r) {
+  const p = basePeriodOf(r);
+  if (!p || p.perm) return p;
+  const ex = extPeriods(r);
+  if (!ex.length) return p;
+  const end = ex.reduce((m, x) => x.end > m ? x.end : m, p.end);
+  return { start: p.start, end, perm: false, extended: true };
+}
 
 function statusOf(r) {
   const p = periodOf(r);
@@ -624,10 +649,19 @@ function statusOf(r) {
 }
 
 function periodText(r) {
-  const p = periodOf(r);
+  const p = basePeriodOf(r);
   if (!p) return '—';
   if (p.perm) return fmtDate(p.start) + ' ~ 제한 없음';
   return fmtDate(p.start) + ' ~ ' + fmtDate(p.end);
+}
+function extListHtml(r, compact) {
+  const ex = extPeriods(r);
+  if (!ex.length) return '';
+  if (compact) return ex.map((x, i) => '<br><span class="text-[10px] font-bold text-amber-700">연장' + (ex.length > 1 ? (i + 1) : '') + ' ' + fmtDate(x.start) + ' ~ ' + fmtDate(x.end) + '</span>').join('');
+  return '<div class="mt-1.5 pt-1.5 border-t border-dashed border-yellow-300 space-y-1">' + ex.map((x, i) =>
+    '<div class="flex items-center gap-2 flex-wrap"><span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800"><i class="fa-solid fa-calendar-plus"></i> 연장' + (ex.length > 1 ? ' ' + (i + 1) + '차' : '') + ' (' + x.months + '개월)</span>' +
+    '<span class="text-xs font-bold text-slate-800">' + fmtDate(x.start) + ' ~ ' + fmtDate(x.end) + '</span>' +
+    (x.note ? '<span class="text-[10px] text-slate-500">' + esc(x.note) + '</span>' : '') + '</div>').join('') + '</div>';
 }
 
 function secToMMSS(sec) {
@@ -835,11 +869,13 @@ function filtered() {
   const q     = $('fSearch').value.trim().toLowerCase();
   const brand = $('fBrand').value, tp = $('fType').value;
   const isTypeTab = TYPE_TABS.includes(tabChannel);
-  const ch = (tabChannel === '전체' || isTypeTab) ? '' : tabChannel;
+  const isExpTab  = tabChannel === EXPIRED_TAB;
+  const ch = (tabChannel === '전체' || isTypeTab || isExpTab) ? '' : tabChannel;
   const tabType = isTypeTab ? tabChannel : '';
   const st    = $('fState').value, sc = $('fScope').value, sort = $('fSort').value;
 
   let list = records.filter(r => {
+    if (isExpTab !== isExpired(r)) return false;
     if (brand && r.brand !== brand) return false;
     if (ch && !(r.channels || []).includes(ch)) return false;
     if (tabType && !(r.types || []).includes(tabType)) return false;
@@ -860,17 +896,20 @@ function filtered() {
   return list;
 }
 
-const CH_ICON = { '전체': 'fa-solid fa-layer-group', '유튜브': 'fa-brands fa-youtube', '인스타그램': 'fa-brands fa-instagram', '앰버서더': 'fa-solid fa-crown' };
+const CH_ICON = { '전체': 'fa-solid fa-layer-group', '유튜브': 'fa-brands fa-youtube', '인스타그램': 'fa-brands fa-instagram', '앰버서더': 'fa-solid fa-crown', '만료': 'fa-solid fa-box-archive' };
 
 function setTab(t) { tabChannel = t; render(); }
 
 function renderTabs() {
   $('channelTabs').innerHTML = CHANNEL_TABS.map(t => {
-    const n = t === '전체' ? records.length
-            : TYPE_TABS.includes(t) ? records.filter(r => (r.types || []).includes(t)).length
-            : records.filter(r => (r.channels || []).includes(t)).length;
+    const live = records.filter(r => !isExpired(r));
+    const n = t === EXPIRED_TAB ? records.length - live.length
+            : t === '전체' ? live.length
+            : TYPE_TABS.includes(t) ? live.filter(r => (r.types || []).includes(t)).length
+            : live.filter(r => (r.channels || []).includes(t)).length;
     const on = tabChannel === t;
-    const onCls = TYPE_TABS.includes(t) ? 'bg-rose-500 text-white border-rose-500 shadow-sm' : 'bg-slate-900 text-white border-slate-900 shadow-sm';
+    const onCls = t === EXPIRED_TAB ? 'bg-slate-500 text-white border-slate-500 shadow-sm'
+                : TYPE_TABS.includes(t) ? 'bg-rose-500 text-white border-rose-500 shadow-sm' : 'bg-slate-900 text-white border-slate-900 shadow-sm';
     const cls = on ? onCls : 'bg-white text-slate-500 border-slate-200 hover:border-slate-400';
     return '<button onclick="setTab(\'' + t + '\')" class="px-4 py-2.5 text-xs font-bold rounded-xl border transition flex items-center gap-2 ' + cls + '">' +
       '<i class="' + CH_ICON[t] + '"></i>' + t +
@@ -1042,7 +1081,7 @@ function cardHtml(r) {
 
     '<div class="bg-white border-2 border-yellow-400 rounded-xl px-3 py-2 flex items-center justify-between gap-2">' +
       '<div><p class="text-[10px] font-bold text-yellow-700">2차 활용 기간' + (r.reuseMonths === 'perm' ? '' : ' (' + esc(r.reuseMonths || '') + '개월)') + '</p>' +
-      '<p class="text-xs font-bold text-slate-800">' + periodText(r) + '</p></div>' +
+      '<p class="text-xs font-bold text-slate-800">' + periodText(r) + '</p>' + extListHtml(r) + '</div>' +
       (total ? '<div class="text-right"><p class="text-[10px] font-bold text-yellow-700">제품 노출</p><p class="text-xs font-bold text-slate-800">' + total + '초</p></div>' : '') +
     '</div>' +
 
@@ -1085,7 +1124,7 @@ function rowHtml(r) {
     '<td class="px-3 py-2.5"><div class="flex flex-wrap gap-1">' + (r.channels || []).map(channelPill).join('') + (r.types || []).map(typePill).join('') + '</div></td>' +
     '<td class="px-3 py-2.5 text-slate-600">' + (r.draftDate || '—') + '<br>' + (r.finalDate || '—') + '</td>' +
     '<td class="px-3 py-2.5 font-bold text-yellow-700">' + (r.uploadDate || '—') + '</td>' +
-    '<td class="px-3 py-2.5 font-semibold text-slate-700">' + periodText(r) + '</td>' +
+    '<td class="px-3 py-2.5 font-semibold text-slate-700">' + periodText(r) + extListHtml(r, true) + '</td>' +
     '<td class="px-3 py-2.5"><span class="text-[10px] font-bold px-2 py-1 rounded-lg border ' + s.cls + '">' + esc(s.label) + '</span></td>' +
     '<td class="px-3 py-2.5"><div class="flex flex-wrap gap-1 max-w-[200px] whitespace-normal">' + (r.scopeChannels || []).map(c => tagPill(c, 'bg-emerald-50 text-emerald-700')).join('') + '</div></td>' +
     '<td class="px-3 py-2.5">' + (editPill(r.editAllowed) || '—') + '</td>' +
@@ -1220,8 +1259,10 @@ function updatePeriodPreview() {
   const start = $('fmStart').value || $('fmUpload').value;
   const months = $('fmMonths').value;
   if (!start) { $('periodPreview').innerHTML = '<span class="text-slate-400 font-normal">업로드일을 선택하면 표시됩니다.</span>'; return; }
-  const p = calcPeriod(start, months);
+  let p = calcPeriod(start, months);
   if (p.perm) { $('periodPreview').innerHTML = fmtDate(p.start) + ' 부터 <span class="text-indigo-600">기간 제한 없음</span>'; return; }
+  const exts = document.querySelectorAll('#fmExts .ext-row').length ? readExts() : [];
+  if (exts.length) p = periodOf({ reuseStart: start, reuseMonths: Number(months), extensions: exts });
   const days = Math.floor((p.end - todayD()) / 864e5);
   const tail = days < 0 ? '<span class="text-rose-500">만료됨</span>'
              : days <= 30 ? '<span class="text-orange-600">D-' + days + '</span>'
@@ -1261,10 +1302,39 @@ function openForm(id) {
   const clips = (r && r.clips && r.clips.length) ? r.clips : [{ start: '', end: '' }];
   $('fmClips').innerHTML = clips.map(clipRowHtml).join('');
 
+  $('fmExts').innerHTML = ((r && r.extensions) || []).map(extRowHtml).join('');
   renderChips(); updateClipTotal(); updatePeriodPreview();
   $('formModal').classList.remove('hidden');
 }
 function closeForm() { $('formModal').classList.add('hidden'); editingId = null; }
+
+/* 연장 기간 줄 */
+function extRowHtml(x) {
+  x = x || {};
+  const m = String(x.months || 1);
+  return '<div class="ext-row grid grid-cols-12 gap-2 items-center">' +
+    '<input type="date" value="' + esc(x.start || '') + '" onchange="updatePeriodPreview()" class="ext-start col-span-4 md:col-span-3 px-3 py-2 text-xs border border-yellow-200 rounded-xl bg-white">' +
+    '<select onchange="updatePeriodPreview()" class="ext-months col-span-3 md:col-span-2 px-2 py-2 text-xs border border-yellow-200 rounded-xl font-bold text-yellow-700 bg-white">' +
+      '<option value="1">1개월</option><option value="2">2개월</option><option value="3">3개월</option><option value="6">6개월</option><option value="12">12개월</option>'.replace('value="' + m + '"', 'value="' + m + '" selected') + '</select>' +
+    '<input type="text" value="' + esc(x.note || '') + '" placeholder="메모 (근거 메일·PA 금액 등)" class="ext-note col-span-4 md:col-span-6 px-3 py-2 text-xs border border-yellow-200 rounded-xl bg-white">' +
+    '<button type="button" onclick="this.closest(\'.ext-row\').remove(); updatePeriodPreview()" class="col-span-1 text-rose-500 hover:text-rose-700 text-xs" title="이 연장 지우기"><i class="fa-solid fa-xmark"></i></button>' +
+  '</div>';
+}
+function readExts() {
+  return Array.from(document.querySelectorAll('#fmExts .ext-row')).map(row => ({
+    start: row.querySelector('.ext-start').value,
+    months: Number(row.querySelector('.ext-months').value) || 1,
+    note: row.querySelector('.ext-note').value.trim()
+  })).filter(x => x.start);
+}
+function addExtRow() {
+  const fake = { reuseStart: $('fmStart').value, uploadDate: $('fmUpload').value, reuseMonths: $('fmMonths').value === 'perm' ? 'perm' : Number($('fmMonths').value), extensions: readExts() };
+  const p = periodOf(fake);
+  let start = '';
+  if (p && p.end) { const d = new Date(p.end); d.setDate(d.getDate() + 1); start = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  $('fmExts').insertAdjacentHTML('beforeend', extRowHtml({ start, months: 1 }));
+  updatePeriodPreview();
+}
 
 function saveForm() {
   const name = $('fmName').value.trim();
@@ -1283,6 +1353,7 @@ function saveForm() {
     editAllowed: sel.edit, editNote: $('fmEditNote').value.trim(),
     clips: readClips(), comment: $('fmComment').value.trim(),
     filePath: $('fmFilePath').value.trim(), uploadUrl: $('fmUploadUrl').value.trim(), paCode: $('fmPaCode').value.trim(),
+    extensions: readExts(),
     updatedAt: Date.now()
   };
 
